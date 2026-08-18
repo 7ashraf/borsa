@@ -3,21 +3,22 @@ Egyptian Stock Market API — standalone single-file version.
 Run: python3 egx_standalone.py
 """
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks
-from fastapi.middleware.cors import CORSMiddleware
-from contextlib import asynccontextmanager, suppress
-import uvicorn
-import requests
-import time
 import asyncio
 import logging
 import os
-from datetime import datetime, timedelta
-import yfinance as yf
-from typing import Dict, List, Optional
-from pydantic import BaseModel
 import threading
+import time
+from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timedelta
+
+import requests
+import uvicorn
+import yfinance as yf
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("egx")
@@ -30,31 +31,33 @@ class StockData(BaseModel):
     symbol: str
     company: str
     price: float
-    change: Optional[float] = None
-    change_percent: Optional[str] = None
-    volume: Optional[int] = None
-    high: Optional[float] = None
-    low: Optional[float] = None
+    change: float | None = None
+    change_percent: str | None = None
+    volume: int | None = None
+    high: float | None = None
+    low: float | None = None
     currency: str = "EGP"
     source: str
     api_symbol: str
     fetch_duration: float
 
+
 class StockSummary(BaseModel):
     symbol: str
     company: str
     price: float
-    change: Optional[float] = None
-    change_percent: Optional[str] = None
+    change: float | None = None
+    change_percent: str | None = None
     timestamp: str
+
 
 class SystemStatus(BaseModel):
     total_stocks: int
-    last_update: Optional[str] = None
+    last_update: str | None = None
     successful_fetches: int
     failed_fetches: int
     uptime_seconds: float
-    next_update_in_seconds: Optional[float] = None
+    next_update_in_seconds: float | None = None
 
 
 # ── Core API class ────────────────────────────────────────────────────────────
@@ -82,18 +85,18 @@ class EgyptianStockAPI:
     }
 
     def __init__(self) -> None:
-        self.stocks_data: Dict[str, StockData] = {}
-        self.last_update: Optional[str] = None
+        self.stocks_data: dict[str, StockData] = {}
+        self.last_update: str | None = None
         self.successful_fetches = 0
         self.failed_fetches = 0
         self.start_time = datetime.now()
         self.is_fetching = False
         self._fetch_lock = threading.Lock()
-        self._periodic_update_task: Optional[asyncio.Task] = None
+        self._periodic_update_task: asyncio.Task | None = None
 
     # ── Provider fetchers ─────────────────────────────────────────────────────
 
-    def _fetch_alpha_vantage(self, symbol: str) -> Optional[dict]:
+    def _fetch_alpha_vantage(self, symbol: str) -> dict | None:
         if not self.ALPHA_VANTAGE_KEY:
             return None
 
@@ -102,7 +105,11 @@ class EgyptianStockAPI:
             try:
                 r = requests.get(
                     "https://www.alphavantage.co/query",
-                    params={"function": "GLOBAL_QUOTE", "symbol": fmt, "apikey": self.ALPHA_VANTAGE_KEY},
+                    params={
+                        "function": "GLOBAL_QUOTE",
+                        "symbol": fmt,
+                        "apikey": self.ALPHA_VANTAGE_KEY,
+                    },
                     timeout=15,
                 )
                 r.raise_for_status()
@@ -112,13 +119,21 @@ class EgyptianStockAPI:
                 q = data.get("Global Quote", {})
                 price_str = q.get("05. price", "0")
                 if price_str and float(price_str) > 0:
+                    raw_change = q.get("09. change")
+                    raw_volume = q.get("06. volume")
+                    raw_high = q.get("03. high")
+                    raw_low = q.get("04. low")
                     return {
                         "price": float(price_str),
-                        "change": float(q["09. change"]) if q.get("09. change") not in ("N/A", "", None) else None,
+                        "change": float(raw_change)
+                        if raw_change not in ("N/A", "", None)
+                        else None,
                         "change_percent": q.get("10. change percent"),
-                        "volume": int(q["06. volume"]) if q.get("06. volume") not in ("N/A", "", None) else None,
-                        "high": float(q["03. high"]) if q.get("03. high") not in ("N/A", "", None) else None,
-                        "low": float(q["04. low"]) if q.get("04. low") not in ("N/A", "", None) else None,
+                        "volume": int(raw_volume)
+                        if raw_volume not in ("N/A", "", None)
+                        else None,
+                        "high": float(raw_high) if raw_high not in ("N/A", "", None) else None,
+                        "low": float(raw_low) if raw_low not in ("N/A", "", None) else None,
                         "source": f"Alpha Vantage ({fmt})",
                         "api_symbol": fmt,
                     }
@@ -126,7 +141,7 @@ class EgyptianStockAPI:
                 log.debug("AV %s error: %s", fmt, e)
         return None
 
-    def _fetch_finnhub(self, symbol: str) -> Optional[dict]:
+    def _fetch_finnhub(self, symbol: str) -> dict | None:
         if not self.FINNHUB_KEY:
             return None
 
@@ -158,12 +173,19 @@ class EgyptianStockAPI:
                 log.debug("Finnhub %s error: %s", fmt, e)
         return None
 
-    def _fetch_yahoo(self, symbol: str) -> Optional[dict]:
+    def _fetch_yahoo(self, symbol: str) -> dict | None:
         stripped = symbol.replace("EA", "")
         for fmt in [f"{symbol}.CA", f"{symbol}.EG", symbol, f"{symbol}.EGX", f"{stripped}.CA"]:
             try:
-                hist = yf.download(fmt, period="2d", progress=False, threads=False,
-                                   timeout=10, auto_adjust=False, multi_level_index=False)
+                hist = yf.download(
+                    fmt,
+                    period="2d",
+                    progress=False,
+                    threads=False,
+                    timeout=10,
+                    auto_adjust=False,
+                    multi_level_index=False,
+                )
                 if hist.empty:
                     continue
                 price = float(hist["Close"].iloc[-1])
@@ -178,8 +200,16 @@ class EgyptianStockAPI:
                     "price": round(price, 2),
                     "change": change,
                     "change_percent": change_pct,
-                    "volume": int(hist["Volume"].iloc[-1]) if "Volume" in hist.columns and not hist["Volume"].isna().iloc[-1] else None,
-                    "high": round(float(hist["High"].iloc[-1]), 2) if "High" in hist.columns else None,
+                    "volume": (
+                        int(hist["Volume"].iloc[-1])
+                        if "Volume" in hist.columns and not hist["Volume"].isna().iloc[-1]
+                        else None
+                    ),
+                    "high": (
+                        round(float(hist["High"].iloc[-1]), 2)
+                        if "High" in hist.columns
+                        else None
+                    ),
                     "low": round(float(hist["Low"].iloc[-1]), 2) if "Low" in hist.columns else None,
                     "source": f"Yahoo Finance ({fmt})",
                     "api_symbol": fmt,
@@ -190,7 +220,7 @@ class EgyptianStockAPI:
 
     # ── Orchestration ─────────────────────────────────────────────────────────
 
-    def fetch_single(self, symbol: str) -> Optional[StockData]:
+    def fetch_single(self, symbol: str) -> StockData | None:
         company = self.EGYPT_STOCKS.get(symbol)
         if not company:
             return None
@@ -262,7 +292,7 @@ api = EgyptianStockAPI()
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     log.info("Egyptian Stock API starting…")
     api._periodic_update_task = asyncio.create_task(api.periodic_updates())
     yield
@@ -285,7 +315,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True,
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
 @app.get("/")
-async def root():
+async def root() -> dict[str, object]:
     return {
         "message": "Egyptian Stock Market API",
         "version": "1.0.0",
@@ -296,7 +326,7 @@ async def root():
 
 
 @app.get("/health")
-async def health():
+async def health() -> dict[str, object]:
     return {
         "status": "healthy",
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -306,7 +336,7 @@ async def health():
 
 
 @app.get("/status", response_model=SystemStatus)
-async def status():
+async def status() -> SystemStatus:
     uptime = (datetime.now() - api.start_time).total_seconds()
     next_in = None
     if api.last_update:
@@ -322,15 +352,15 @@ async def status():
     )
 
 
-@app.get("/stocks", response_model=List[StockData])
-async def get_all_stocks():
+@app.get("/stocks", response_model=list[StockData])
+async def get_all_stocks() -> list[StockData]:
     if not api.stocks_data:
         raise HTTPException(503, "No data yet — fetch in progress, try again shortly.")
     return list(api.stocks_data.values())
 
 
-@app.get("/stocks/summary", response_model=List[StockSummary])
-async def get_summary():
+@app.get("/stocks/summary", response_model=list[StockSummary])
+async def get_summary() -> list[StockSummary]:
     if not api.stocks_data:
         raise HTTPException(503, "No data yet.")
     return [
@@ -341,7 +371,7 @@ async def get_summary():
 
 
 @app.get("/stocks/company/{name}")
-async def get_by_company(name: str):
+async def get_by_company(name: str) -> StockData:
     match = next((s for s, c in api.EGYPT_STOCKS.items() if name.lower() in c.lower()), None)
     if not match:
         raise HTTPException(404, f"No company matching '{name}'. "
@@ -352,7 +382,7 @@ async def get_by_company(name: str):
 
 
 @app.get("/stocks/{symbol}", response_model=StockData)
-async def get_stock(symbol: str):
+async def get_stock(symbol: str) -> StockData:
     symbol = symbol.upper()
     if symbol not in api.EGYPT_STOCKS:
         raise HTTPException(404, f"'{symbol}' not found. Known: {list(api.EGYPT_STOCKS)}")
@@ -362,7 +392,7 @@ async def get_stock(symbol: str):
 
 
 @app.post("/refresh")
-async def refresh(bg: BackgroundTasks):
+async def refresh(bg: BackgroundTasks) -> dict[str, str]:
     if api.is_fetching:
         return {"status": "in_progress", "message": "Fetch already running"}
     bg.add_task(api.fetch_all_async)

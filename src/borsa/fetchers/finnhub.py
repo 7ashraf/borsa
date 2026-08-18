@@ -6,6 +6,7 @@ import httpx
 import structlog
 
 from borsa.data.symbols import get_symbol_name, provider_formats
+from borsa.exceptions import ProviderRateLimited
 from borsa.models import ATTRIBUTIONS, QuoteData
 
 log = structlog.get_logger()
@@ -23,7 +24,11 @@ class FinnhubFetcher:
     async def fetch_quote(self, symbol: str) -> QuoteData | None:
         start = time.monotonic()
         for fmt in provider_formats(symbol, "finnhub"):
-            result = await self._try_format(symbol, fmt, start)
+            try:
+                result = await self._try_format(symbol, fmt, start)
+            except ProviderRateLimited:
+                log.warning("finnhub_rate_limited", symbol=symbol, fmt=fmt)
+                raise
             if result is not None:
                 return result
         log.warning("finnhub_all_formats_failed", symbol=symbol)
@@ -37,7 +42,9 @@ class FinnhubFetcher:
                     params={"symbol": fmt},
                     headers={"X-Finnhub-Token": self._api_key},
                 )
-            if resp.status_code in (403, 429):
+            if resp.status_code == 429:
+                raise ProviderRateLimited(self.name)
+            if resp.status_code == 403:
                 return None
             resp.raise_for_status()
             d = resp.json()
@@ -61,6 +68,8 @@ class FinnhubFetcher:
                 fetch_duration=round(time.monotonic() - start, 3),
                 attribution=_ATTRIBUTION,
             )
+        except ProviderRateLimited:
+            raise
         except Exception as exc:
             log.debug("finnhub_format_failed", fmt=fmt, error=str(exc))
             return None

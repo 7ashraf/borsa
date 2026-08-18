@@ -3,6 +3,13 @@ from __future__ import annotations
 from fastapi import HTTPException, status
 
 
+class ProviderRateLimited(Exception):
+    def __init__(self, provider: str, retry_after_seconds: int = 60) -> None:
+        super().__init__(f"{provider} rate limited")
+        self.provider = provider
+        self.retry_after_seconds = retry_after_seconds
+
+
 class SymbolNotFoundError(HTTPException):
     def __init__(self, symbol: str) -> None:
         super().__init__(

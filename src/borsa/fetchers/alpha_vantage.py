@@ -6,6 +6,7 @@ import httpx
 import structlog
 
 from borsa.data.symbols import get_symbol_name, provider_formats
+from borsa.exceptions import ProviderRateLimited
 from borsa.models import ATTRIBUTIONS, QuoteData
 
 log = structlog.get_logger()
@@ -23,7 +24,11 @@ class AlphaVantageFetcher:
     async def fetch_quote(self, symbol: str) -> QuoteData | None:
         start = time.monotonic()
         for fmt in provider_formats(symbol, "alpha_vantage"):
-            result = await self._try_format(symbol, fmt, start)
+            try:
+                result = await self._try_format(symbol, fmt, start)
+            except ProviderRateLimited:
+                log.warning("av_rate_limited", symbol=symbol, fmt=fmt)
+                raise
             if result is not None:
                 return result
         log.warning("av_all_formats_failed", symbol=symbol)
@@ -41,7 +46,10 @@ class AlphaVantageFetcher:
             resp.raise_for_status()
             data = resp.json()
 
-            if "Error Message" in data or "Note" in data:
+            if "Note" in data or "Information" in data:
+                raise ProviderRateLimited(self.name)
+
+            if "Error Message" in data:
                 return None
 
             quote = data.get("Global Quote", {})
@@ -67,6 +75,8 @@ class AlphaVantageFetcher:
                 fetch_duration=round(time.monotonic() - start, 3),
                 attribution=_ATTRIBUTION,
             )
+        except ProviderRateLimited:
+            raise
         except Exception as exc:
             log.debug("av_format_failed", fmt=fmt, error=str(exc))
             return None

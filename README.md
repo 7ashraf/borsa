@@ -109,7 +109,8 @@ the same way whether the underlying answer comes from Alpha Vantage, Finnhub, or
 | `ENABLE_YAHOO_FINANCE` | `false` | Enable unofficial Yahoo Finance/yfinance fetching |
 | `CACHE_TTL_SECONDS` | `300` | Quote cache TTL and auto-refresh interval |
 | `FETCH_QUOTES_ON_STARTUP` | `true` | Fetch all quotes when the app starts |
-| `AUTO_REFRESH_QUOTES` | `true` | Force-refresh all quotes every cache TTL |
+| `AUTO_REFRESH_QUOTES` | `true` | Refresh all quotes every cache TTL |
+| `BULK_QUOTE_CONCURRENCY` | `8` | Maximum concurrent quote fetches during warmup and refresh |
 | `CACHE_MAX_SIZE` | `512` | Maximum cache entries |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warning`, `error` |
 

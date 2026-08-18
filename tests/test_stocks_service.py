@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 
+from borsa.exceptions import ProviderRateLimited
 from borsa.models import ATTRIBUTIONS, QuoteData
 from borsa.services.cache import TTLCacheService
 from borsa.services.stocks import StocksService
@@ -62,6 +63,37 @@ async def test_fallback_when_first_raises_exception() -> None:
     svc = _make_service(av, yahoo)
     result = await svc.get_quote("CIBEA")
     assert result.price == 51.0
+
+
+async def test_rate_limited_provider_is_cooled_down() -> None:
+    av = AsyncMock()
+    av.name = "alpha_vantage"
+    av.fetch_quote = AsyncMock(side_effect=ProviderRateLimited("alpha_vantage"))
+    yahoo = _mock_fetcher("yahoo", MOCK_QUOTE)
+    cache = TTLCacheService(ttl=60)
+    svc = StocksService([av, yahoo], cache)
+
+    await svc.get_quote("CIBEA")
+    cache.invalidate("quote:ETEL")
+    await svc.get_quote("ETEL")
+
+    av.fetch_quote.assert_called_once()
+    assert yahoo.fetch_quote.call_count == 2
+
+
+async def test_stale_quote_is_returned_when_refresh_fails() -> None:
+    yahoo = _mock_fetcher("yahoo", MOCK_QUOTE)
+    cache = TTLCacheService(ttl=60)
+    svc = StocksService([yahoo], cache)
+
+    await svc.get_quote("CIBEA")
+    cache.invalidate("quote:CIBEA")
+    yahoo.fetch_quote.return_value = None
+
+    result = await svc.get_quote("CIBEA")
+
+    assert result == MOCK_QUOTE
+    assert yahoo.fetch_quote.call_count == 2
 
 
 async def test_all_fetchers_fail_raises_503() -> None:

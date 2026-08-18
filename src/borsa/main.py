@@ -37,7 +37,7 @@ async def _scheduled_quote_refresh(svc: StocksService, interval_seconds: int) ->
     while True:
         await asyncio.sleep(interval_seconds)
         try:
-            results = await svc.refresh_all_quotes()
+            results = await svc.get_all_quotes()
             log.info(
                 "scheduled_quotes_refreshed",
                 succeeded=len(results),
@@ -123,6 +123,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             settings.enable_yahoo_finance,
         ),
         normal_cache,
+        bulk_concurrency=settings.bulk_quote_concurrency,
     )
     app.state.demo_svc = StocksService(
         _build_fetchers(
@@ -131,6 +132,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             settings.enable_yahoo_finance,
         ),
         demo_cache,
+        bulk_concurrency=settings.bulk_quote_concurrency,
     )
     app.state.demo_limiter = _DemoRateLimiter(settings.demo_daily_limit)
 

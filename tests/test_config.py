@@ -10,6 +10,7 @@ def test_default_settings() -> None:
     assert s.fetch_quotes_on_startup is True
     assert s.auto_refresh_quotes is True
     assert s.enable_yahoo_finance is False
+    assert s.bulk_quote_concurrency == 8
     assert s.demo_daily_limit == 50
     assert s.log_level == "info"
     assert s.dev_mode is False

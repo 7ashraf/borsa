@@ -79,8 +79,9 @@ uv run uvicorn borsa.main:app --host 0.0.0.0 --port 8000
 | `CACHE_TTL_SECONDS` | `300` | Cache entry lifetime in seconds |
 | `DEMO_CACHE_TTL_SECONDS` | `600` | Demo cache entry lifetime in seconds |
 | `CACHE_MAX_SIZE` | `512` | Maximum cached entries |
+| `BULK_QUOTE_CONCURRENCY` | `8` | Maximum concurrent quote fetches during warmup and refresh |
 | `FETCH_QUOTES_ON_STARTUP` | `true` | Fetch all `/v1` quotes when the app starts |
-| `AUTO_REFRESH_QUOTES` | `true` | Force-refresh all `/v1` quotes every cache TTL |
+| `AUTO_REFRESH_QUOTES` | `true` | Refresh all `/v1` quotes every cache TTL |
 | `HOST` | `0.0.0.0` | Bind address |
 | `PORT` | `8000` | Bind port |
 | `LOG_LEVEL` | `info` | `debug` · `info` · `warning` · `error` |

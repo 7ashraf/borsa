@@ -11,7 +11,9 @@ class Fetcher(Protocol):
 
     Fetchers receive their API key via constructor injection and never read
     from environment variables directly. Returning None signals "no data
-    available" so the orchestrator can try the next provider.
+    available" so the orchestrator can try the next provider. Raising
+    ProviderRateLimited signals that the provider should be cooled down before
+    another request is attempted.
     """
 
     name: str

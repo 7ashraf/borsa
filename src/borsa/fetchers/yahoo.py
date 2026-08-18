@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import time
 from collections.abc import Callable
@@ -19,6 +20,11 @@ log = structlog.get_logger()
 
 _ATTRIBUTION = ATTRIBUTIONS["yahoo"]
 _YFINANCE_CACHE_DIR = Path(os.getenv("YFINANCE_CACHE_DIR", gettempdir())) / "borsa-yfinance"
+_YAHOO_QUOTE_PERIOD = "1mo"
+
+_YFINANCE_LOGGER = logging.getLogger("yfinance")
+_YFINANCE_LOGGER.setLevel(logging.CRITICAL)
+_YFINANCE_LOGGER.propagate = False
 
 try:
     _YFINANCE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -46,10 +52,12 @@ class YahooFetcher:
             hist = await _run_sync(partial(_download, fmt))
             if hist is None or hist.empty:
                 return None
+            hist = hist[hist["Close"].notna()]
+            hist = hist[hist["Close"] > 0]
+            if hist.empty:
+                return None
 
             price = float(hist["Close"].iloc[-1])
-            if price <= 0:
-                return None
 
             change: float | None = None
             change_pct: str | None = None
@@ -93,7 +101,7 @@ async def _run_sync(fn: Callable[[], Any]) -> Any:
 def _download(ticker: str) -> Any:
     return yf.download(
         ticker,
-        period="2d",
+        period=_YAHOO_QUOTE_PERIOD,
         progress=False,
         threads=False,
         timeout=10,

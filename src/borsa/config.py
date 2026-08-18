@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     fetch_quotes_on_startup: bool = True
     auto_refresh_quotes: bool = True
     enable_yahoo_finance: bool = False
+    bulk_quote_concurrency: int = 8
 
     # Demo rate limiting
     demo_daily_limit: int = 50
